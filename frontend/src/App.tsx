@@ -1,4 +1,4 @@
-import React, { useRef, useCallback, useEffect } from 'react'
+import { useRef, useCallback, useEffect } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls, Stars } from '@react-three/drei'
 import ParticleSystem from './components/ParticleSystem'
@@ -11,9 +11,16 @@ function CanvasRecorder() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
   const timerRef = useRef<number | null>(null)
+  const mimeTypeRef = useRef<string>('')
   const isRecording = useSimStore(s => s.isRecording)
-  const setRecording = useSimStore(s => s.setRecording)
   const setRecordingTime = useSimStore(s => s.setRecordingTime)
+
+  const cleanupTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+  }, [])
 
   const startRecording = useCallback(() => {
     const canvas = gl.domElement
@@ -28,67 +35,90 @@ function CanvasRecorder() {
         break
       }
     }
+    mimeTypeRef.current = mimeType
 
-    mediaRecorderRef.current = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+    const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+    mediaRecorderRef.current = recorder
 
-    mediaRecorderRef.current.ondataavailable = (e) => {
+    recorder.ondataavailable = (e) => {
       if (e.data.size > 0) {
         chunksRef.current.push(e.data)
       }
     }
 
-    mediaRecorderRef.current.onstop = () => {
-      const blob = new Blob(chunksRef.current, { type: mimeType || 'video/webm' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `particle-simulation-${Date.now()}.webm`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-      chunksRef.current = []
+    recorder.onstop = () => {
+      try {
+        if (chunksRef.current.length > 0) {
+          const blob = new Blob(chunksRef.current, { type: mimeTypeRef.current || 'video/webm' })
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          a.href = url
+          a.download = `particle-simulation-${Date.now()}.webm`
+          document.body.appendChild(a)
+          a.click()
+          document.body.removeChild(a)
+          URL.revokeObjectURL(url)
+        }
+      } catch (e) {
+        console.error('Failed to save recording:', e)
+      } finally {
+        chunksRef.current = []
+        mediaRecorderRef.current = null
+      }
     }
 
-    mediaRecorderRef.current.start()
-    setRecording(true)
+    recorder.start(100)
 
     let seconds = 0
+    setRecordingTime(0)
     timerRef.current = window.setInterval(() => {
       seconds++
       setRecordingTime(seconds)
     }, 1000)
-  }, [gl, setRecording, setRecordingTime])
+  }, [gl, setRecordingTime])
 
   const stopRecording = useCallback(() => {
+    cleanupTimer()
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop()
+      try {
+        mediaRecorderRef.current.stop()
+      } catch (e) {
+        console.warn('Failed to stop MediaRecorder:', e)
+        chunksRef.current = []
+        mediaRecorderRef.current = null
+      }
+    } else {
+      chunksRef.current = []
+      mediaRecorderRef.current = null
     }
-    if (timerRef.current) {
-      clearInterval(timerRef.current)
-      timerRef.current = null
-    }
-    setRecording(false)
-  }, [setRecording])
+  }, [cleanupTimer])
 
   useEffect(() => {
-    if (isRecording && !mediaRecorderRef.current) {
-      startRecording()
-    } else if (!isRecording && mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-      stopRecording()
+    if (isRecording) {
+      if (!mediaRecorderRef.current) {
+        startRecording()
+      }
+    } else {
+      if (mediaRecorderRef.current) {
+        stopRecording()
+      }
     }
   }, [isRecording, startRecording, stopRecording])
 
   useEffect(() => {
     return () => {
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-        mediaRecorderRef.current.stop()
+      cleanupTimer()
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop()
+        } catch (e) {
+          // ignore
+        }
       }
-      if (timerRef.current) {
-        clearInterval(timerRef.current)
-      }
+      chunksRef.current = []
+      mediaRecorderRef.current = null
     }
-  }, [])
+  }, [cleanupTimer])
 
   return null
 }
