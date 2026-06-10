@@ -103,6 +103,45 @@ export default function ControlPanel() {
           className="w-full accent-pink-500" />
       </div>
 
+      {/* Recording */}
+      <div>
+        <label className="text-xs text-gray-400 block mb-1">录屏导出</label>
+        <div className="flex gap-2">
+          <button
+            onClick={() => store.setRecording(!store.isRecording)}
+            className={`flex-1 py-2 rounded font-medium text-sm flex items-center justify-center gap-1 ${
+              store.isRecording
+                ? 'bg-red-600 text-white'
+                : 'bg-blue-600 hover:bg-blue-500 text-white'
+            }`}
+          >
+            {store.isRecording ? (
+              <>
+                <span className="w-2 h-2 bg-white rounded-full animate-pulse"></span>
+                停止录制
+              </>
+            ) : (
+              <>
+                <span className="w-2 h-2 bg-white rounded-full"></span>
+                开始录制
+              </>
+            )}
+          </button>
+        </div>
+        {store.isRecording && (
+          <div className="mt-2 text-center text-sm text-gray-300">
+            <span className="text-red-400 font-mono">
+              ● 录制中 {Math.floor(store.recordingTime / 60).toString().padStart(2, '0')}:{(store.recordingTime % 60).toString().padStart(2, '0')}
+            </span>
+          </div>
+        )}
+        {!store.isRecording && store.recordingTime > 0 && (
+          <div className="mt-2 text-center text-xs text-gray-500">
+            上次录制: {Math.floor(store.recordingTime / 60).toString().padStart(2, '0')}:{(store.recordingTime % 60).toString().padStart(2, '0')}
+          </div>
+        )}
+      </div>
+
       {/* Controls */}
       <div className="flex gap-2 mt-2">
         <button
